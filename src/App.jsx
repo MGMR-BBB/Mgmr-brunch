@@ -280,6 +280,7 @@ const SCHEDULE_KEY = "week-schedule"; // { lundi: { active, slots }, mardi: ... 
 const OPEN_DATES_KEY = "open-dates"; // { "2026-11-07": "18h30, 18h45", ... } week-ends ouverts
 
 const BATCH_DATES_KEY = "batch-open-dates"; // ["2026-11-09", ...] lundis batch cooking ouverts
+const DISABLED_BOXES_KEY = "disabled-boxes"; // ["apero", "bigbox", ...] box masquées
 
 const WEEKLY_BOX_LIMIT = 8;
 
@@ -821,7 +822,7 @@ function DevisScreen({ onBack }) {
 // ---------------------------------------------------------------------------
 // Écran Menu (vitrine client)
 // ---------------------------------------------------------------------------
-function MenuScreen({ cart, weeklyContent, onAdd, onRemove, onGoCart, onOpenAdmin, orderWindow, selectedDay, selectedDayData, onBack }) {
+function MenuScreen({ cart, weeklyContent, onAdd, onRemove, onGoCart, onOpenAdmin, orderWindow, selectedDay, selectedDayData, onBack, disabledBoxes = [] }) {
   const totalCount = useMemo(() => Object.values(cart).reduce((a, b) => a + b.qty, 0), [cart]);
   const isOpen = orderWindow.isOpen;
   const targetDayLabel = selectedDayData ? formatDayLabel(selectedDayData.nextDate.date) : "";
@@ -874,7 +875,7 @@ function MenuScreen({ cart, weeklyContent, onAdd, onRemove, onGoCart, onOpenAdmi
 
         <SectionEyebrow>Les box de la semaine</SectionEyebrow>
         <div className="mt-5 flex flex-col gap-4">
-          {FORMULAS.map((formula) => {
+          {FORMULAS.filter((f) => !disabledBoxes.includes(f.id)).map((formula) => {
             const qty = cart[formula.id]?.qty || 0;
             const items = weeklyContent[formula.id]?.length ? weeklyContent[formula.id] : formula.defaultItems;
             return (
@@ -1056,7 +1057,7 @@ function PinScreen({ onBack, onSuccess }) {
 // ---------------------------------------------------------------------------
 // Écran Admin : édition du contenu hebdomadaire (partagé)
 // ---------------------------------------------------------------------------
-function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates }) {
+function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, disabledBoxes = [], onSaveDisabledBoxes }) {
   const [draft, setDraft] = useState(() => {
     const initial = {};
     FORMULAS.forEach((f) => {
@@ -1129,6 +1130,12 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
     onSaveSchedule(updated);
   };
 
+  const handleToggleBox = (id) => {
+    onSaveDisabledBoxes(
+      disabledBoxes.includes(id) ? disabledBoxes.filter((x) => x !== id) : [...disabledBoxes, id]
+    );
+  };
+
   const handleSlotsChange = (key, value) => {
     const updated = { ...schedule, [key]: { ...schedule[key], slots: value } };
     onSaveSchedule(updated);
@@ -1185,7 +1192,7 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
 
         <div className="bg-[#5B6B4F]/10 rounded-xl px-3 py-2.5 text-xs text-[#5B6B4F] flex items-start gap-2">
           <span>ⓘ</span>
-          <span>Ces changements sont visibles par tous les clients qui ouvrent l'appli.</span>
+          <span>Ces changements sont visibles par tous les clients qui ouvrent l'appli. L'interrupteur de chaque box la masque ou l'affiche immédiatement.</span>
         </div>
 
         {FORMULAS.map((formula) => (
@@ -1196,7 +1203,21 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
                 {formula.name}
               </h3>
               <span className="text-xs text-[#C97B63] font-medium ml-auto">{formula.price.toFixed(0)} €</span>
+              <button
+                onClick={() => handleToggleBox(formula.id)}
+                aria-label={`Activer ou masquer ${formula.name}`}
+                className={`w-12 h-6 rounded-full transition-colors relative shrink-0 ${
+                  disabledBoxes.includes(formula.id) ? "bg-[#3E2F22]/20" : "bg-[#5B6B4F]"
+                }`}
+              >
+                <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                  disabledBoxes.includes(formula.id) ? "translate-x-0.5" : "translate-x-6"
+                }`} />
+              </button>
             </div>
+            {disabledBoxes.includes(formula.id) && (
+              <p className="text-[11px] text-[#C97B63] mb-2">Masquée pour les clients cette semaine</p>
+            )}
             <textarea
               value={draft[formula.id]}
               onChange={(e) => handleChange(formula.id, e.target.value)}
@@ -2385,6 +2406,7 @@ function AppInner() {
   const [schedule, setSchedule] = useState(DEFAULT_SCHEDULE);
   const [openDates, setOpenDates] = useState({});
   const [batchOpenDates, setBatchOpenDates] = useState([]);
+  const [disabledBoxes, setDisabledBoxes] = useState([]);
 
   // Lundis batch cooking ouverts par l'admin (dans le futur uniquement)
   const batchDates = useMemo(
@@ -2414,6 +2436,7 @@ function AppInner() {
           load(SCHEDULE_KEY, setSchedule),
           load(OPEN_DATES_KEY, setOpenDates),
           load(BATCH_DATES_KEY, setBatchOpenDates),
+          load(DISABLED_BOXES_KEY, setDisabledBoxes),
         ]);
       }
       setStep("home");
@@ -2507,6 +2530,13 @@ function AppInner() {
     } catch (e) {}
   };
 
+  const handleSaveDisabledBoxes = async (list) => {
+    setDisabledBoxes(list);
+    try {
+      await window.storage.set(DISABLED_BOXES_KEY, JSON.stringify(list), true);
+    } catch (e) {}
+  };
+
   const handleConfirmOrder = async () => {
     // Sécurité : revérifie que la fenêtre de commande est toujours ouverte.
     if (!getOrderWindowStatus(schedule, openDates).isOpen) {
@@ -2536,6 +2566,14 @@ function AppInner() {
     }
 
     const items = Object.entries(cart).filter(([, v]) => v.qty > 0);
+
+    // Sécurité : une box désactivée entre-temps ne peut plus être commandée
+    if (items.some(([id]) => disabledBoxes.includes(id))) {
+      setCart({});
+      setStep("menu");
+      return;
+    }
+
     const itemsTotal = items.reduce((sum, [id, v]) => {
       const formula = FORMULAS.find((f) => f.id === id);
       return sum + formula.price * v.qty;
@@ -2796,6 +2834,7 @@ function AppInner() {
           orderWindow={orderWindow}
           selectedDay={selectedDay}
           selectedDayData={selectedDayData}
+          disabledBoxes={disabledBoxes}
         />
       )}
 
@@ -2817,6 +2856,8 @@ function AppInner() {
           onSaveOpenDates={handleSaveOpenDates}
           batchOpenDates={batchOpenDates}
           onSaveBatchDates={handleSaveBatchDates}
+          disabledBoxes={disabledBoxes}
+          onSaveDisabledBoxes={handleSaveDisabledBoxes}
         />
       )}
 
