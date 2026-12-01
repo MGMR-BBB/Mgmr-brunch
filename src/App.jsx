@@ -280,6 +280,7 @@ const SCHEDULE_KEY = "week-schedule"; // { lundi: { active, slots }, mardi: ... 
 const OPEN_DATES_KEY = "open-dates"; // { "2026-11-07": "18h30, 18h45", ... } week-ends ouverts
 
 const BATCH_DATES_KEY = "batch-open-dates"; // ["2026-11-09", ...] lundis batch cooking ouverts
+const DELIVERY_BLOCKED_KEY = "delivery-blocked"; // true = livraison désactivée
 const DISABLED_BOXES_KEY = "disabled-boxes-by-week"; // { "2026-12-07": ["apero", ...], ... } box masquées par semaine (clé = lundi)
 
 const WEEKLY_BOX_LIMIT = 8;
@@ -549,7 +550,7 @@ function SectionEyebrow({ children }) {
 // ---------------------------------------------------------------------------
 // Écran d'accueil : Box / Batch cooking / Événements privés
 // ---------------------------------------------------------------------------
-function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates }) {
+function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates, deliveryAllowed = true }) {
   const batchOpen = batchDates.length > 0;
   return (
     <div className="min-h-screen bg-[#FBF3E7] pb-28">
@@ -591,7 +592,7 @@ function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates }) {
               </p>
               <p className="text-xs text-[#3E2F22]/50 mt-0.5">
                 {boxDaysCount > 0
-                  ? "À emporter ou livré · choisissez votre jour"
+                  ? (deliveryAllowed ? "À emporter ou livré · choisissez votre jour" : "À emporter · choisissez votre jour")
                   : "Aucun jour disponible pour le moment"}
               </p>
             </div>
@@ -612,7 +613,7 @@ function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates }) {
               </p>
               <p className="text-xs text-[#3E2F22]/50 mt-0.5">
                 {batchOpen
-                  ? `Repas de la semaine · ${BATCH_WINDOW_LABEL} · à emporter ou livré`
+                  ? `Repas de la semaine · ${BATCH_WINDOW_LABEL} · ${deliveryAllowed ? "à emporter ou livré" : "à emporter"}`
                   : "Pas de date ouverte pour le moment"}
               </p>
             </div>
@@ -1076,7 +1077,7 @@ function PinScreen({ onBack, onSuccess }) {
 // ---------------------------------------------------------------------------
 // Écran Admin : édition du contenu hebdomadaire (partagé)
 // ---------------------------------------------------------------------------
-function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, disabledBoxesByWeek = {}, onSaveDisabledBoxes }) {
+function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, disabledBoxesByWeek = {}, onSaveDisabledBoxes, deliveryBlocked = false, onSaveDeliveryBlocked }) {
   const [draft, setDraft] = useState(() => {
     const initial = {};
     FORMULAS.forEach((f) => {
@@ -1218,6 +1219,29 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
         <div className="bg-[#5B6B4F]/10 rounded-xl px-3 py-2.5 text-xs text-[#5B6B4F] flex items-start gap-2">
           <span>ⓘ</span>
           <span>Ces changements sont visibles par tous les clients qui ouvrent l'appli. L'interrupteur de chaque box la masque ou l'affiche immédiatement, pour la semaine choisie ci-dessous. La liste d'ingrédients reste la même d'une semaine à l'autre.</span>
+        </div>
+
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm text-[#3E2F22] font-semibold" style={{ fontFamily: "'Fraunces', serif" }}>
+                🚚 Livraison
+              </h3>
+              <p className="text-xs text-[#3E2F22]/50 mt-0.5">
+                {deliveryBlocked
+                  ? "Désactivée : les clients ne peuvent commander qu'à emporter."
+                  : "Activée : les clients peuvent choisir d'être livrés."}
+              </p>
+            </div>
+            <button
+              onClick={() => onSaveDeliveryBlocked(!deliveryBlocked)}
+              aria-label="Activer ou désactiver la livraison"
+              className={`w-12 h-6 rounded-full transition-colors relative shrink-0 ${deliveryBlocked ? "bg-[#3E2F22]/20" : "bg-[#5B6B4F]"}`}
+            >
+              <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${deliveryBlocked ? "translate-x-0.5" : "translate-x-6"}`} />
+            </button>
+          </div>
+          <p className="text-[11px] text-[#3E2F22]/40 mt-2">S'applique aux box et au batch cooking.</p>
         </div>
 
         <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
@@ -1651,7 +1675,7 @@ function CartScreen({ cart, firstName, onFirstNameChange, phone, onPhoneChange, 
 function SlotScreen({
   onBack, selectedSlot, onSelectSlot, onConfirm, dayLabel, daySlots,
   boxAlreadyBooked, boxInCart, loadingCapacity,
-  deliveryMode, onToggleDelivery, addressForm, onAddressFormChange, deliveryError, checkingDelivery, deliveryInfo,
+  deliveryMode, onToggleDelivery, addressForm, onAddressFormChange, deliveryError, checkingDelivery, deliveryInfo, deliveryAllowed = true,
 }) {
   const remaining = WEEKLY_BOX_LIMIT - boxAlreadyBooked;
   const wouldExceed = boxInCart > remaining;
@@ -1730,6 +1754,7 @@ function SlotScreen({
         )}
 
         {/* Option livraison */}
+        {deliveryAllowed && (
         <div className={`${deliveryMode ? "mt-2" : "mt-6 pt-5 border-t border-dashed border-[#3E2F22]/10"}`}>
           <button
             onClick={() => onToggleDelivery(!deliveryMode)}
@@ -1802,6 +1827,7 @@ function SlotScreen({
             </div>
           )}
         </div>
+        )}
       </main>
 
       <div className="fixed bottom-5 left-0 right-0 px-5">
@@ -2061,7 +2087,7 @@ function OrdersScreen({ orders, onBack, onDelete, loading }) {
 // ---------------------------------------------------------------------------
 // Écran Batch cooking
 // ---------------------------------------------------------------------------
-function BatchScreen({ onBack, batchDates, onConfirm }) {
+function BatchScreen({ onBack, batchDates, onConfirm, deliveryAllowed = true }) {
   const [dateIso, setDateIso] = useState(batchDates[0]?.iso || "");
   const batchDate = batchDates.find((x) => x.iso === dateIso) || batchDates[0];
   const [midiOn, setMidiOn] = useState(false);
@@ -2076,6 +2102,9 @@ function BatchScreen({ onBack, batchDates, onConfirm }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const deliveryInfo = useDeliveryCheck(deliveryMode, addressForm);
+  useEffect(() => {
+    if (!deliveryAllowed && deliveryMode) setDeliveryMode(false);
+  }, [deliveryAllowed, deliveryMode]);
 
   const allOptions = useMemo(
     () => BATCH_GROUPS.flatMap((g) => g.options.map((o) => ({ ...o, group: g.title, part: g.part }))),
@@ -2187,7 +2216,7 @@ function BatchScreen({ onBack, batchDates, onConfirm }) {
 
       <main className="px-5 flex flex-col gap-4">
         <div className="bg-[#5B6B4F]/10 rounded-xl px-3 py-2.5 text-xs text-[#5B6B4F]">
-          Vos repas de la semaine, préparés maison. Retrait ou livraison le lundi entre 17h00 et 18h30. Choisissez la formule midi, la formule soir, ou les deux.
+          Vos repas de la semaine, préparés maison. {deliveryAllowed ? "Retrait ou livraison" : "Retrait"} le lundi entre 17h00 et 18h30. Choisissez la formule midi, la formule soir, ou les deux.
         </div>
 
         {batchDates.length > 1 && (
@@ -2318,6 +2347,7 @@ function BatchScreen({ onBack, batchDates, onConfirm }) {
         </div>
 
         <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
+          {deliveryAllowed && (
           <div className="grid grid-cols-2 gap-2 mb-4">
             <button
               onClick={() => { setDeliveryMode(false); setError(""); }}
@@ -2338,6 +2368,7 @@ function BatchScreen({ onBack, batchDates, onConfirm }) {
               Livraison
             </button>
           </div>
+          )}
 
           {!deliveryMode ? (
             <>
@@ -2455,6 +2486,7 @@ function AppInner() {
   const [openDates, setOpenDates] = useState({});
   const [batchOpenDates, setBatchOpenDates] = useState([]);
   const [disabledBoxesByWeek, setDisabledBoxesByWeek] = useState({});
+  const [deliveryBlocked, setDeliveryBlocked] = useState(false);
 
   // Lundis batch cooking ouverts par l'admin (dans le futur uniquement)
   const batchDates = useMemo(
@@ -2471,6 +2503,11 @@ function AppInner() {
     () => (selectedDayData ? disabledBoxesByWeek[getWeekStartIso(selectedDayData.nextDate.iso)] || [] : []),
     [selectedDayData, disabledBoxesByWeek]
   );
+
+  // Si la livraison est désactivée, on repasse en retrait sur place
+  useEffect(() => {
+    if (deliveryBlocked && deliveryMode) setDeliveryMode(false);
+  }, [deliveryBlocked, deliveryMode]);
   const boxInCart = useMemo(() => Object.values(cart).reduce((sum, v) => sum + v.qty, 0), [cart]);
 
   useEffect(() => {
@@ -2489,6 +2526,7 @@ function AppInner() {
           load(OPEN_DATES_KEY, setOpenDates),
           load(BATCH_DATES_KEY, setBatchOpenDates),
           load(DISABLED_BOXES_KEY, (v) => setDisabledBoxesByWeek(v && typeof v === "object" && !Array.isArray(v) ? v : {})),
+          load(DELIVERY_BLOCKED_KEY, (v) => setDeliveryBlocked(v === true)),
         ]);
       }
       setStep("home");
@@ -2589,10 +2627,23 @@ function AppInner() {
     } catch (e) {}
   };
 
+  const handleSaveDeliveryBlocked = async (blocked) => {
+    setDeliveryBlocked(blocked);
+    try {
+      await window.storage.set(DELIVERY_BLOCKED_KEY, JSON.stringify(blocked), true);
+    } catch (e) {}
+  };
+
   const handleConfirmOrder = async () => {
     // Sécurité : revérifie que la fenêtre de commande est toujours ouverte.
     if (!getOrderWindowStatus(schedule, openDates).isOpen) {
       setStep("daypicker");
+      return;
+    }
+
+    // Sécurité : la livraison a pu être désactivée entre-temps
+    if (deliveryMode && deliveryBlocked) {
+      setDeliveryMode(false);
       return;
     }
 
@@ -2851,6 +2902,7 @@ function AppInner() {
           onOpenAdmin={() => setStep("pin")}
           boxDaysCount={activeDays.length}
           batchDates={batchDates}
+          deliveryAllowed={!deliveryBlocked}
         />
       )}
 
@@ -2867,7 +2919,7 @@ function AppInner() {
       )}
 
       {step === "batch" && batchDates.length > 0 && (
-        <BatchScreen onBack={() => setStep("home")} batchDates={batchDates} onConfirm={handleConfirmBatch} />
+        <BatchScreen onBack={() => setStep("home")} batchDates={batchDates} onConfirm={handleConfirmBatch} deliveryAllowed={!deliveryBlocked} />
       )}
 
       {step === "devis" && (
@@ -2910,6 +2962,8 @@ function AppInner() {
           onSaveBatchDates={handleSaveBatchDates}
           disabledBoxesByWeek={disabledBoxesByWeek}
           onSaveDisabledBoxes={handleSaveDisabledBoxes}
+          deliveryBlocked={deliveryBlocked}
+          onSaveDeliveryBlocked={handleSaveDeliveryBlocked}
         />
       )}
 
@@ -2957,6 +3011,7 @@ function AppInner() {
           deliveryError={deliveryError}
           checkingDelivery={checkingDelivery}
           deliveryInfo={deliveryInfo}
+          deliveryAllowed={!deliveryBlocked}
         />
       )}
 
