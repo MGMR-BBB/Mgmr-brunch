@@ -280,7 +280,7 @@ const SCHEDULE_KEY = "week-schedule"; // { lundi: { active, slots }, mardi: ... 
 const OPEN_DATES_KEY = "open-dates"; // { "2026-11-07": "18h30, 18h45", ... } week-ends ouverts
 
 const BATCH_DATES_KEY = "batch-open-dates"; // ["2026-11-09", ...] lundis batch cooking ouverts
-const DISABLED_BOXES_KEY = "disabled-boxes"; // ["apero", "bigbox", ...] box masquées
+const DISABLED_BOXES_KEY = "disabled-boxes-by-week"; // { "2026-12-07": ["apero", ...], ... } box masquées par semaine (clé = lundi)
 
 const WEEKLY_BOX_LIMIT = 8;
 
@@ -431,6 +431,25 @@ function getUpcomingMondays(count = 8) {
   for (let i = 0; i < count; i++) {
     res.push({ iso: toIso(d), date: new Date(d) });
     d.setDate(d.getDate() + 7);
+  }
+  return res;
+}
+
+// Lundi (ISO) de la semaine qui contient la date donnée (semaine lundi → dimanche)
+function getWeekStartIso(iso) {
+  const d = new Date(iso + "T12:00:00");
+  const diff = d.getDay() === 0 ? -6 : 1 - d.getDay();
+  d.setDate(d.getDate() + diff);
+  return toIso(d);
+}
+
+// Semaines (en commençant par la semaine en cours)
+function getUpcomingWeeks(count = 8) {
+  const start = new Date(getWeekStartIso(toIso(new Date())) + "T12:00:00");
+  const res = [];
+  for (let i = 0; i < count; i++) {
+    res.push({ iso: toIso(start), date: new Date(start) });
+    start.setDate(start.getDate() + 7);
   }
   return res;
 }
@@ -1057,7 +1076,7 @@ function PinScreen({ onBack, onSuccess }) {
 // ---------------------------------------------------------------------------
 // Écran Admin : édition du contenu hebdomadaire (partagé)
 // ---------------------------------------------------------------------------
-function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, disabledBoxes = [], onSaveDisabledBoxes }) {
+function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, disabledBoxesByWeek = {}, onSaveDisabledBoxes }) {
   const [draft, setDraft] = useState(() => {
     const initial = {};
     FORMULAS.forEach((f) => {
@@ -1071,6 +1090,12 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
   const [newBlockedDate, setNewBlockedDate] = useState("");
   const [monthOffset, setMonthOffset] = useState(0);
   const mondays = useMemo(() => getUpcomingMondays(8), []);
+  const weeks = useMemo(() => getUpcomingWeeks(8), []);
+  const [selectedWeek, setSelectedWeek] = useState(() => {
+    const first = getScheduleWithDates(schedule, blockedDates, openDates)[0];
+    return first ? getWeekStartIso(first.nextDate.iso) : getWeekStartIso(toIso(new Date()));
+  });
+  const disabledBoxes = disabledBoxesByWeek[selectedWeek] || [];
   const handleToggleBatch = (iso) => {
     onSaveBatchDates(
       batchOpenDates.includes(iso) ? batchOpenDates.filter((x) => x !== iso) : [...batchOpenDates, iso].sort()
@@ -1131,9 +1156,9 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
   };
 
   const handleToggleBox = (id) => {
-    onSaveDisabledBoxes(
-      disabledBoxes.includes(id) ? disabledBoxes.filter((x) => x !== id) : [...disabledBoxes, id]
-    );
+    const current = disabledBoxesByWeek[selectedWeek] || [];
+    const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
+    onSaveDisabledBoxes({ ...disabledBoxesByWeek, [selectedWeek]: next });
   };
 
   const handleSlotsChange = (key, value) => {
@@ -1192,7 +1217,30 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
 
         <div className="bg-[#5B6B4F]/10 rounded-xl px-3 py-2.5 text-xs text-[#5B6B4F] flex items-start gap-2">
           <span>ⓘ</span>
-          <span>Ces changements sont visibles par tous les clients qui ouvrent l'appli. L'interrupteur de chaque box la masque ou l'affiche immédiatement.</span>
+          <span>Ces changements sont visibles par tous les clients qui ouvrent l'appli. L'interrupteur de chaque box la masque ou l'affiche immédiatement, pour la semaine choisie ci-dessous. La liste d'ingrédients reste la même d'une semaine à l'autre.</span>
+        </div>
+
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
+          <label className="block text-xs uppercase tracking-wide text-[#5B6B4F] mb-2">
+            Box affichées pour la semaine du
+          </label>
+          <select
+            value={selectedWeek}
+            onChange={(e) => setSelectedWeek(e.target.value)}
+            className="w-full text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2.5 outline-none border border-transparent focus:border-[#C97B63]/40"
+          >
+            {weeks.map((w) => {
+              const n = (disabledBoxesByWeek[w.iso] || []).length;
+              return (
+                <option key={w.iso} value={w.iso}>
+                  {formatDayLabel(w.date)}{n > 0 ? ` · ${n} masquée${n > 1 ? "s" : ""}` : ""}
+                </option>
+              );
+            })}
+          </select>
+          <p className="text-[11px] text-[#3E2F22]/40 mt-1.5">
+            Du lundi au dimanche. Chaque semaine a ses propres interrupteurs.
+          </p>
         </div>
 
         {FORMULAS.map((formula) => (
@@ -2406,7 +2454,7 @@ function AppInner() {
   const [schedule, setSchedule] = useState(DEFAULT_SCHEDULE);
   const [openDates, setOpenDates] = useState({});
   const [batchOpenDates, setBatchOpenDates] = useState([]);
-  const [disabledBoxes, setDisabledBoxes] = useState([]);
+  const [disabledBoxesByWeek, setDisabledBoxesByWeek] = useState({});
 
   // Lundis batch cooking ouverts par l'admin (dans le futur uniquement)
   const batchDates = useMemo(
@@ -2419,6 +2467,10 @@ function AppInner() {
   const selectedDayData = useMemo(() => activeDays.find((d) => d.key === selectedDay) || null, [activeDays, selectedDay]);
   const dayLabel = useMemo(() => selectedDayData ? formatDayLabel(selectedDayData.nextDate.date) : "", [selectedDayData]);
   const daySlots = useMemo(() => selectedDayData?.slots || [], [selectedDayData]);
+  const disabledForSelected = useMemo(
+    () => (selectedDayData ? disabledBoxesByWeek[getWeekStartIso(selectedDayData.nextDate.iso)] || [] : []),
+    [selectedDayData, disabledBoxesByWeek]
+  );
   const boxInCart = useMemo(() => Object.values(cart).reduce((sum, v) => sum + v.qty, 0), [cart]);
 
   useEffect(() => {
@@ -2436,7 +2488,7 @@ function AppInner() {
           load(SCHEDULE_KEY, setSchedule),
           load(OPEN_DATES_KEY, setOpenDates),
           load(BATCH_DATES_KEY, setBatchOpenDates),
-          load(DISABLED_BOXES_KEY, setDisabledBoxes),
+          load(DISABLED_BOXES_KEY, (v) => setDisabledBoxesByWeek(v && typeof v === "object" && !Array.isArray(v) ? v : {})),
         ]);
       }
       setStep("home");
@@ -2530,10 +2582,10 @@ function AppInner() {
     } catch (e) {}
   };
 
-  const handleSaveDisabledBoxes = async (list) => {
-    setDisabledBoxes(list);
+  const handleSaveDisabledBoxes = async (byWeek) => {
+    setDisabledBoxesByWeek(byWeek);
     try {
-      await window.storage.set(DISABLED_BOXES_KEY, JSON.stringify(list), true);
+      await window.storage.set(DISABLED_BOXES_KEY, JSON.stringify(byWeek), true);
     } catch (e) {}
   };
 
@@ -2568,7 +2620,7 @@ function AppInner() {
     const items = Object.entries(cart).filter(([, v]) => v.qty > 0);
 
     // Sécurité : une box désactivée entre-temps ne peut plus être commandée
-    if (items.some(([id]) => disabledBoxes.includes(id))) {
+    if (items.some(([id]) => disabledForSelected.includes(id))) {
       setCart({});
       setStep("menu");
       return;
@@ -2834,7 +2886,7 @@ function AppInner() {
           orderWindow={orderWindow}
           selectedDay={selectedDay}
           selectedDayData={selectedDayData}
-          disabledBoxes={disabledBoxes}
+          disabledBoxes={disabledForSelected}
         />
       )}
 
@@ -2856,7 +2908,7 @@ function AppInner() {
           onSaveOpenDates={handleSaveOpenDates}
           batchOpenDates={batchOpenDates}
           onSaveBatchDates={handleSaveBatchDates}
-          disabledBoxes={disabledBoxes}
+          disabledBoxesByWeek={disabledBoxesByWeek}
           onSaveDisabledBoxes={handleSaveDisabledBoxes}
         />
       )}
