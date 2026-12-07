@@ -210,12 +210,12 @@ const FORMULAS = [
 
 // Options ajoutables à la commande (en plus des box)
 const OPTIONS = [
-  { id: "wrap", name: "Wrap poulet bacon", price: 1.5 },
+  { id: "wrap", name: "Wrap", price: 1.5 },
   { id: "burger", name: "Burger", price: 2 },
   { id: "jus", name: "Jus d'orange sans pulpe 150 ml", price: 2 },
   { id: "cookie", name: "Cookie", price: 1 },
   { id: "pancake", name: "Pancake", price: 0.5 },
-  { id: "dessert", name: "Dessert MGMR", price: 2 },
+  { id: "dessert", name: "Dessert", price: 2 },
   { id: "pain", name: "P'tit pain", price: 0.5 },
   { id: "charcuterie", name: "Portion charcuterie", price: 2.5 },
   { id: "fromage", name: "Portion fromage", price: 2.5 },
