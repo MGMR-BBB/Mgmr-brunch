@@ -1088,6 +1088,22 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
   const [monthOffset, setMonthOffset] = useState(0);
   const mondays = useMemo(() => getUpcomingMondays(8), []);
 
+  // Jour précis (n'importe quelle date, y compris en semaine)
+  const [newDate, setNewDate] = useState("");
+  const [newDateSlots, setNewDateSlots] = useState("10h00, 10h30, 11h00");
+  const tomorrowIso = toIso(new Date(Date.now() + 86400000));
+  const handleAddSpecificDate = () => {
+    if (!newDate || !newDateSlots.trim()) return;
+    onSaveOpenDates({ ...openDates, [newDate]: newDateSlots.trim() });
+    setNewDate("");
+  };
+  const specificDates = Object.entries(openDates)
+    .filter(([iso]) => {
+      const dow = new Date(iso + "T12:00:00").getDay();
+      return iso >= toIso(new Date()) && dow !== 0 && dow !== 6;
+    })
+    .sort(([a], [b]) => a.localeCompare(b));
+
   // Box spéciales
   const emptyBox = { emoji: "⭐", name: "", price: "", people: "", items: "" };
   const [boxForm, setBoxForm] = useState(emptyBox);
@@ -1496,6 +1512,71 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
           )}
         </div>
 
+        {/* Jour précis */}
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
+          <h3 className="text-sm text-[#3E2F22] font-semibold mb-1" style={{ fontFamily: "'Fraunces', serif" }}>
+            📌 Jour précis
+          </h3>
+          <p className="text-xs text-[#3E2F22]/50 mb-3">
+            Ouvre une seule date de ton choix (ex : un mercredi férié), avec ses créneaux séparés par des virgules.
+          </p>
+          <div className="flex flex-col gap-2">
+            <input
+              type="date"
+              value={newDate}
+              min={tomorrowIso}
+              onChange={(e) => setNewDate(e.target.value)}
+              className="w-full text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2.5 outline-none border border-transparent focus:border-[#C97B63]/40"
+            />
+            <input
+              type="text"
+              value={newDateSlots}
+              onChange={(e) => setNewDateSlots(e.target.value)}
+              placeholder="10h00, 10h30, 11h00"
+              className="w-full text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2.5 outline-none border border-transparent focus:border-[#C97B63]/40"
+            />
+            <button
+              onClick={handleAddSpecificDate}
+              disabled={!newDate || !newDateSlots.trim()}
+              className="w-full bg-[#C97B63] text-white text-sm font-medium py-2.5 rounded-full active:scale-95 transition disabled:opacity-40"
+            >
+              Ouvrir ce jour
+            </button>
+          </div>
+
+          {specificDates.length > 0 && (
+            <div className="flex flex-col gap-3 mt-4">
+              <p className="text-xs uppercase tracking-wide text-[#5B6B4F]">Jours ouverts</p>
+              {specificDates.map(([iso, slots]) => (
+                <div key={iso} className="border border-[#3E2F22]/8 rounded-xl p-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-sm text-[#3E2F22] font-medium">
+                      {formatDayLabel(new Date(iso + "T12:00:00"))}
+                    </p>
+                    <button
+                      onClick={() => {
+                        const next = { ...openDates };
+                        delete next[iso];
+                        onSaveOpenDates(next);
+                      }}
+                      className="text-red-400 active:scale-95 transition p-1"
+                      aria-label="Fermer ce jour"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={slots}
+                    onChange={(e) => onSaveOpenDates({ ...openDates, [iso]: e.target.value })}
+                    className="w-full text-xs text-[#3E2F22] bg-[#FBF3E7] rounded-lg px-3 py-2 outline-none border border-transparent focus:border-[#C97B63]/40"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Lundis batch cooking */}
         <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
           <h3 className="text-sm text-[#3E2F22] font-semibold mb-1" style={{ fontFamily: "'Fraunces', serif" }}>
@@ -1529,7 +1610,7 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
             📆 Jours de semaine (lundi → vendredi)
           </h3>
           <p className="text-xs text-[#3E2F22]/50 mb-4">
-            Active les jours de retrait en semaine et saisis les créneaux séparés par des virgules (ex: 10h00, 10h30, 11h00). Les week-ends se gèrent date par date juste au-dessus.
+            Active les jours de retrait en semaine et saisis les créneaux séparés par des virgules (ex: 10h00, 10h30, 11h00). Ces jours s'ouvrent chaque semaine. Pour un seul jour précis, utilise « Jour précis » plus haut. Les week-ends se gèrent date par date.
           </p>
           <div className="flex flex-col gap-4">
             {WEEK_DAYS.filter((d) => d.jsDay !== 0 && d.jsDay !== 6).map((day) => {
