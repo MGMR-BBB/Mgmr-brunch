@@ -116,7 +116,7 @@ const NTFY_TOPIC = "mgmr-brunch82-cmd9k2";
 // Les 6 formules : structure et prix FIXES (ne changent pas).
 // Seul le contenu (liste d'ingrédients) change chaque semaine via l'admin.
 // ---------------------------------------------------------------------------
-const FORMULAS = [
+const BASE_FORMULAS = [
   {
     id: "enfant",
     name: "Box Enfant",
@@ -208,18 +208,28 @@ const FORMULAS = [
   },
 ];
 
+// Liste complète (box de base + box spéciales ajoutées dans l'admin), mise à jour par App
+const FORMULAS = [...BASE_FORMULAS];
+
 // Options ajoutables à la commande (en plus des box)
-const OPTIONS = [
-  { id: "wrap", name: "Wrap", price: 1.5 },
+const BASE_OPTIONS = [
+  { id: "wrap", name: "Wrap poulet bacon", price: 1.5 },
   { id: "burger", name: "Burger", price: 2 },
   { id: "jus", name: "Jus d'orange sans pulpe 150 ml", price: 2 },
   { id: "cookie", name: "Cookie", price: 1 },
   { id: "pancake", name: "Pancake", price: 0.5 },
-  { id: "dessert", name: "Dessert", price: 2 },
+  { id: "dessert", name: "Dessert MGMR", price: 2 },
   { id: "pain", name: "P'tit pain", price: 0.5 },
   { id: "charcuterie", name: "Portion charcuterie", price: 2.5 },
   { id: "fromage", name: "Portion fromage", price: 2.5 },
 ];
+
+// Liste des options (modifiable dans l'admin), mise à jour par App
+const OPTIONS = [...BASE_OPTIONS];
+
+function fmtPrice(n) {
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(".", ",");
+}
 
 function optionsTotal(extras) {
   return OPTIONS.reduce((sum, o) => sum + o.price * (extras[o.id] || 0), 0);
@@ -279,10 +289,9 @@ const BLOCKED_DATES_KEY = "blocked-dates"; // anciennement blocked-sundays
 const SCHEDULE_KEY = "week-schedule"; // { lundi: { active, slots }, mardi: ... }
 const OPEN_DATES_KEY = "open-dates"; // { "2026-11-07": "18h30, 18h45", ... } week-ends ouverts
 
+const CUSTOM_BOXES_KEY = "custom-boxes"; // box spéciales ajoutées par l'admin
+const OPTIONS_KEY = "options-list"; // liste des options modifiée par l'admin
 const BATCH_DATES_KEY = "batch-open-dates"; // ["2026-11-09", ...] lundis batch cooking ouverts
-const DELIVERY_BLOCKED_KEY = "delivery-blocked"; // true = livraison désactivée partout
-const DELIVERY_OFF_KEY = "delivery-off-keys"; // ["lundi", "2026-12-05", ...] jours / dates sans livraison
-const DISABLED_BOXES_KEY = "disabled-boxes-by-week"; // { "2026-12-07": ["apero", ...], ... } box masquées par semaine (clé = lundi)
 
 const WEEKLY_BOX_LIMIT = 8;
 
@@ -437,25 +446,6 @@ function getUpcomingMondays(count = 8) {
   return res;
 }
 
-// Lundi (ISO) de la semaine qui contient la date donnée (semaine lundi → dimanche)
-function getWeekStartIso(iso) {
-  const d = new Date(iso + "T12:00:00");
-  const diff = d.getDay() === 0 ? -6 : 1 - d.getDay();
-  d.setDate(d.getDate() + diff);
-  return toIso(d);
-}
-
-// Semaines (en commençant par la semaine en cours)
-function getUpcomingWeeks(count = 8) {
-  const start = new Date(getWeekStartIso(toIso(new Date())) + "T12:00:00");
-  const res = [];
-  for (let i = 0; i < count; i++) {
-    res.push({ iso: toIso(start), date: new Date(start) });
-    start.setDate(start.getDate() + 7);
-  }
-  return res;
-}
-
 function formatDayLabel(date) {
   const formatted = date.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
@@ -538,24 +528,6 @@ function StampRing({ size = 120, children }) {
   );
 }
 
-function DeliveryRow({ off, onToggle }) {
-  return (
-    <div className="flex items-center justify-between mt-2.5 pt-2.5 border-t border-dashed border-[#3E2F22]/10">
-      <span className="text-xs text-[#3E2F22]/60 flex items-center gap-1.5">
-        <Truck className="w-3.5 h-3.5" />
-        Livraison {off ? "désactivée" : "activée"}
-      </span>
-      <button
-        onClick={onToggle}
-        aria-label="Activer ou désactiver la livraison pour ce jour"
-        className={`w-12 h-6 rounded-full transition-colors relative shrink-0 ${off ? "bg-[#3E2F22]/20" : "bg-[#5B6B4F]"}`}
-      >
-        <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${off ? "translate-x-0.5" : "translate-x-6"}`} />
-      </button>
-    </div>
-  );
-}
-
 function SectionEyebrow({ children }) {
   return (
     <div className="flex items-center gap-2 justify-center text-[#5B6B4F]">
@@ -569,7 +541,7 @@ function SectionEyebrow({ children }) {
 // ---------------------------------------------------------------------------
 // Écran d'accueil : Box / Batch cooking / Événements privés
 // ---------------------------------------------------------------------------
-function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates, deliveryAllowed = true }) {
+function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates }) {
   const batchOpen = batchDates.length > 0;
   return (
     <div className="min-h-screen bg-[#FBF3E7] pb-28">
@@ -611,7 +583,7 @@ function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates, deliveryA
               </p>
               <p className="text-xs text-[#3E2F22]/50 mt-0.5">
                 {boxDaysCount > 0
-                  ? (deliveryAllowed ? "À emporter ou livré · choisissez votre jour" : "À emporter · choisissez votre jour")
+                  ? "À emporter ou livré · choisissez votre jour"
                   : "Aucun jour disponible pour le moment"}
               </p>
             </div>
@@ -632,7 +604,7 @@ function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates, deliveryA
               </p>
               <p className="text-xs text-[#3E2F22]/50 mt-0.5">
                 {batchOpen
-                  ? `Repas de la semaine · ${BATCH_WINDOW_LABEL} · ${deliveryAllowed ? "à emporter ou livré" : "à emporter"}`
+                  ? `Repas de la semaine · ${BATCH_WINDOW_LABEL} · à emporter ou livré`
                   : "Pas de date ouverte pour le moment"}
               </p>
             </div>
@@ -663,7 +635,7 @@ function HomeScreen({ onSelect, onOpenAdmin, boxDaysCount, batchDates, deliveryA
 // ---------------------------------------------------------------------------
 // Écran Choix du jour : jours de retrait ouverts par l'admin
 // ---------------------------------------------------------------------------
-function DayPickerScreen({ onSelectDay, schedule, blockedDates, openDates, onBack, deliveryBlocked = false, deliveryOffKeys = [] }) {
+function DayPickerScreen({ onSelectDay, schedule, blockedDates, openDates, onBack }) {
   const activeDays = useMemo(
     () => getScheduleWithDates(schedule, blockedDates, openDates),
     [schedule, blockedDates, openDates]
@@ -723,7 +695,7 @@ function DayPickerScreen({ onSelectDay, schedule, blockedDates, openDates, onBac
                   {formatDayLabel(day.nextDate.date)}
                 </p>
                 <p className="text-xs text-[#3E2F22]/50 mt-0.5">
-                  Toutes les box · {day.slots[0]}–{day.slots[day.slots.length - 1]}{deliveryBlocked || deliveryOffKeys.includes(day.key) ? " · retrait uniquement" : ""}
+                  Toutes les box · {day.slots[0]}–{day.slots[day.slots.length - 1]}
                 </p>
               </div>
               <span className="text-[#C97B63] text-lg">→</span>
@@ -861,7 +833,7 @@ function DevisScreen({ onBack }) {
 // ---------------------------------------------------------------------------
 // Écran Menu (vitrine client)
 // ---------------------------------------------------------------------------
-function MenuScreen({ cart, weeklyContent, onAdd, onRemove, onGoCart, onOpenAdmin, orderWindow, selectedDay, selectedDayData, onBack, disabledBoxes = [] }) {
+function MenuScreen({ cart, weeklyContent, onAdd, onRemove, onGoCart, onOpenAdmin, orderWindow, selectedDay, selectedDayData, onBack }) {
   const totalCount = useMemo(() => Object.values(cart).reduce((a, b) => a + b.qty, 0), [cart]);
   const isOpen = orderWindow.isOpen;
   const targetDayLabel = selectedDayData ? formatDayLabel(selectedDayData.nextDate.date) : "";
@@ -914,7 +886,7 @@ function MenuScreen({ cart, weeklyContent, onAdd, onRemove, onGoCart, onOpenAdmi
 
         <SectionEyebrow>Les box de la semaine</SectionEyebrow>
         <div className="mt-5 flex flex-col gap-4">
-          {FORMULAS.filter((f) => !disabledBoxes.includes(f.id)).map((formula) => {
+          {FORMULAS.map((formula) => {
             const qty = cart[formula.id]?.qty || 0;
             const items = weeklyContent[formula.id]?.length ? weeklyContent[formula.id] : formula.defaultItems;
             return (
@@ -932,10 +904,15 @@ function MenuScreen({ cart, weeklyContent, onAdd, onRemove, onGoCart, onOpenAdmi
                       {formula.name}
                     </h3>
                     <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-sm text-[#C97B63] font-semibold">{formula.price.toFixed(0)} €</span>
+                      <span className="text-sm text-[#C97B63] font-semibold">{fmtPrice(formula.price)} €</span>
                       <span className="text-[10px] uppercase tracking-wide text-[#5B6B4F] bg-[#5B6B4F]/10 px-1.5 py-0.5 rounded-full truncate">
                         {formula.people}
                       </span>
+                      {formula.special && (
+                        <span className="text-[10px] uppercase tracking-wide text-[#C97B63] bg-[#C97B63]/10 px-1.5 py-0.5 rounded-full shrink-0">
+                          Spécial
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -1096,7 +1073,7 @@ function PinScreen({ onBack, onSuccess }) {
 // ---------------------------------------------------------------------------
 // Écran Admin : édition du contenu hebdomadaire (partagé)
 // ---------------------------------------------------------------------------
-function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, disabledBoxesByWeek = {}, onSaveDisabledBoxes, deliveryBlocked = false, onSaveDeliveryBlocked, deliveryOffKeys = [], onSaveDeliveryOffKeys }) {
+function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, customBoxes, onSaveCustomBoxes, optionsList, onSaveOptions }) {
   const [draft, setDraft] = useState(() => {
     const initial = {};
     FORMULAS.forEach((f) => {
@@ -1110,12 +1087,62 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
   const [newBlockedDate, setNewBlockedDate] = useState("");
   const [monthOffset, setMonthOffset] = useState(0);
   const mondays = useMemo(() => getUpcomingMondays(8), []);
-  const weeks = useMemo(() => getUpcomingWeeks(8), []);
-  const [selectedWeek, setSelectedWeek] = useState(() => {
-    const first = getScheduleWithDates(schedule, blockedDates, openDates)[0];
-    return first ? getWeekStartIso(first.nextDate.iso) : getWeekStartIso(toIso(new Date()));
-  });
-  const disabledBoxes = disabledBoxesByWeek[selectedWeek] || [];
+
+  // Box spéciales
+  const emptyBox = { emoji: "⭐", name: "", price: "", people: "", items: "" };
+  const [boxForm, setBoxForm] = useState(emptyBox);
+  const [confirmDelBox, setConfirmDelBox] = useState(null);
+  const boxPrice = Number(String(boxForm.price).replace(",", "."));
+  const boxFormValid = boxForm.name.trim().length >= 2 && boxForm.price.trim() !== "" && boxPrice > 0;
+  const handleAddBox = () => {
+    if (!boxFormValid) return;
+    const box = {
+      id: "box-" + Date.now().toString(36),
+      special: true,
+      emoji: boxForm.emoji.trim() || "⭐",
+      name: boxForm.name.trim(),
+      price: boxPrice,
+      people: boxForm.people.trim() || "Box spéciale",
+      defaultItems: boxForm.items.split("\n").map((l) => l.trim()).filter(Boolean),
+    };
+    onSaveCustomBoxes([...customBoxes, box]);
+    setBoxForm(emptyBox);
+  };
+  const handleDeleteBox = (id) => {
+    if (confirmDelBox === id) {
+      onSaveCustomBoxes(customBoxes.filter((b) => b.id !== id));
+      setConfirmDelBox(null);
+    } else {
+      setConfirmDelBox(id);
+      setTimeout(() => setConfirmDelBox((c) => (c === id ? null : c)), 3000);
+    }
+  };
+
+  // Options
+  const [optDraft, setOptDraft] = useState(() =>
+    optionsList.map((o) => ({ id: o.id, name: o.name, price: String(o.price) }))
+  );
+  const [optSaved, setOptSaved] = useState(false);
+  const handleOptChange = (id, field, value) => {
+    setOptDraft((d) => d.map((o) => (o.id === id ? { ...o, [field]: value } : o)));
+    setOptSaved(false);
+  };
+  const handleOptAdd = () => {
+    setOptDraft((d) => [...d, { id: "opt-" + Date.now().toString(36), name: "", price: "" }]);
+    setOptSaved(false);
+  };
+  const handleOptDelete = (id) => {
+    setOptDraft((d) => d.filter((o) => o.id !== id));
+    setOptSaved(false);
+  };
+  const handleOptSave = () => {
+    const cleaned = optDraft
+      .filter((o) => o.name.trim() && String(o.price).trim() !== "")
+      .map((o) => ({ id: o.id, name: o.name.trim(), price: Number(String(o.price).replace(",", ".")) }))
+      .filter((o) => !Number.isNaN(o.price) && o.price >= 0);
+    onSaveOptions(cleaned);
+    setOptSaved(true);
+  };
   const handleToggleBatch = (iso) => {
     onSaveBatchDates(
       batchOpenDates.includes(iso) ? batchOpenDates.filter((x) => x !== iso) : [...batchOpenDates, iso].sort()
@@ -1175,18 +1202,6 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
     onSaveSchedule(updated);
   };
 
-  const handleToggleDeliveryKey = (k) => {
-    onSaveDeliveryOffKeys(
-      deliveryOffKeys.includes(k) ? deliveryOffKeys.filter((x) => x !== k) : [...deliveryOffKeys, k]
-    );
-  };
-
-  const handleToggleBox = (id) => {
-    const current = disabledBoxesByWeek[selectedWeek] || [];
-    const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
-    onSaveDisabledBoxes({ ...disabledBoxesByWeek, [selectedWeek]: next });
-  };
-
   const handleSlotsChange = (key, value) => {
     const updated = { ...schedule, [key]: { ...schedule[key], slots: value } };
     onSaveSchedule(updated);
@@ -1243,53 +1258,7 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
 
         <div className="bg-[#5B6B4F]/10 rounded-xl px-3 py-2.5 text-xs text-[#5B6B4F] flex items-start gap-2">
           <span>ⓘ</span>
-          <span>Ces changements sont visibles par tous les clients qui ouvrent l'appli. L'interrupteur de chaque box la masque ou l'affiche immédiatement, pour la semaine choisie ci-dessous. La liste d'ingrédients reste la même d'une semaine à l'autre.</span>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm text-[#3E2F22] font-semibold" style={{ fontFamily: "'Fraunces', serif" }}>
-                🚚 Livraison
-              </h3>
-              <p className="text-xs text-[#3E2F22]/50 mt-0.5">
-                {deliveryBlocked
-                  ? "Désactivée partout : les clients ne peuvent commander qu'à emporter."
-                  : "Activée : vous pouvez la couper jour par jour (voir chaque jour ouvert plus bas)."}
-              </p>
-            </div>
-            <button
-              onClick={() => onSaveDeliveryBlocked(!deliveryBlocked)}
-              aria-label="Activer ou désactiver la livraison"
-              className={`w-12 h-6 rounded-full transition-colors relative shrink-0 ${deliveryBlocked ? "bg-[#3E2F22]/20" : "bg-[#5B6B4F]"}`}
-            >
-              <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${deliveryBlocked ? "translate-x-0.5" : "translate-x-6"}`} />
-            </button>
-          </div>
-          <p className="text-[11px] text-[#3E2F22]/40 mt-2">Ce réglage coupe tout d'un coup. Pour un seul jour, utilisez l'interrupteur « Livraison » du jour concerné.</p>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
-          <label className="block text-xs uppercase tracking-wide text-[#5B6B4F] mb-2">
-            Box affichées pour la semaine du
-          </label>
-          <select
-            value={selectedWeek}
-            onChange={(e) => setSelectedWeek(e.target.value)}
-            className="w-full text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2.5 outline-none border border-transparent focus:border-[#C97B63]/40"
-          >
-            {weeks.map((w) => {
-              const n = (disabledBoxesByWeek[w.iso] || []).length;
-              return (
-                <option key={w.iso} value={w.iso}>
-                  {formatDayLabel(w.date)}{n > 0 ? ` · ${n} masquée${n > 1 ? "s" : ""}` : ""}
-                </option>
-              );
-            })}
-          </select>
-          <p className="text-[11px] text-[#3E2F22]/40 mt-1.5">
-            Du lundi au dimanche. Chaque semaine a ses propres interrupteurs.
-          </p>
+          <span>Ces changements sont visibles par tous les clients qui ouvrent l'appli.</span>
         </div>
 
         {FORMULAS.map((formula) => (
@@ -1299,32 +1268,155 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
               <h3 className="text-sm text-[#3E2F22] font-semibold" style={{ fontFamily: "'Fraunces', serif" }}>
                 {formula.name}
               </h3>
-              <span className="text-xs text-[#C97B63] font-medium ml-auto">{formula.price.toFixed(0)} €</span>
-              <button
-                onClick={() => handleToggleBox(formula.id)}
-                aria-label={`Activer ou masquer ${formula.name}`}
-                className={`w-12 h-6 rounded-full transition-colors relative shrink-0 ${
-                  disabledBoxes.includes(formula.id) ? "bg-[#3E2F22]/20" : "bg-[#5B6B4F]"
-                }`}
-              >
-                <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
-                  disabledBoxes.includes(formula.id) ? "translate-x-0.5" : "translate-x-6"
-                }`} />
-              </button>
+              <span className="text-xs text-[#C97B63] font-medium ml-auto">{fmtPrice(formula.price)} €</span>
             </div>
-            {disabledBoxes.includes(formula.id) && (
-              <p className="text-[11px] text-[#C97B63] mb-2">Masquée pour les clients cette semaine</p>
-            )}
             <textarea
-              value={draft[formula.id]}
+              value={draft[formula.id] ?? formula.defaultItems.join("\n")}
               onChange={(e) => handleChange(formula.id, e.target.value)}
-              rows={Math.max(4, draft[formula.id].split("\n").length)}
+              rows={Math.max(4, (draft[formula.id] ?? formula.defaultItems.join("\n")).split("\n").length)}
               placeholder="Un ingrédient par ligne…"
               className="w-full text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl p-3 outline-none resize-none border border-transparent focus:border-[#C97B63]/40"
             />
             <p className="text-[11px] text-[#3E2F22]/40 mt-1.5">Un élément par ligne</p>
           </div>
         ))}
+
+        {/* Box spéciales */}
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
+          <h3 className="text-sm text-[#3E2F22] font-semibold mb-1" style={{ fontFamily: "'Fraunces', serif" }}>
+            ⭐ Box spéciales
+          </h3>
+          <p className="text-xs text-[#3E2F22]/50 mb-3">
+            Ajoute une box en plus des 6 box habituelles (fête des mères, Noël, Saint-Valentin…). Elle apparaît dans le menu avec une étiquette « Spécial ». Supprime-la quand elle n'est plus d'actualité.
+          </p>
+
+          {customBoxes.length > 0 && (
+            <div className="flex flex-col gap-2 mb-4">
+              {customBoxes.map((b) => (
+                <div key={b.id} className="flex items-center gap-2 bg-[#FBF3E7] rounded-xl px-3 py-2">
+                  <span className="text-xl">{b.emoji}</span>
+                  <span className="flex-1 text-sm text-[#3E2F22] font-medium truncate">{b.name}</span>
+                  <span className="text-xs text-[#C97B63] font-semibold shrink-0">{fmtPrice(b.price)} €</span>
+                  <button
+                    onClick={() => handleDeleteBox(b.id)}
+                    className={`shrink-0 rounded-full px-2 py-1 text-xs font-medium active:scale-95 transition ${
+                      confirmDelBox === b.id ? "bg-red-500 text-white" : "text-red-400"
+                    }`}
+                    aria-label={`Supprimer ${b.name}`}
+                  >
+                    {confirmDelBox === b.id ? "Confirmer" : <Trash2 className="w-4 h-4" />}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <p className="text-xs uppercase tracking-wide text-[#5B6B4F] mb-2">Nouvelle box</p>
+          <div className="flex flex-col gap-2">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={boxForm.emoji}
+                onChange={(e) => setBoxForm((f) => ({ ...f, emoji: e.target.value }))}
+                placeholder="⭐"
+                maxLength={4}
+                className="w-16 shrink-0 text-center text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2.5 outline-none border border-transparent focus:border-[#C97B63]/40"
+              />
+              <input
+                type="text"
+                value={boxForm.name}
+                onChange={(e) => setBoxForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="Nom (ex : Box Fête des mères)"
+                className="w-full text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2.5 outline-none border border-transparent focus:border-[#C97B63]/40"
+              />
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={boxForm.price}
+                onChange={(e) => setBoxForm((f) => ({ ...f, price: e.target.value }))}
+                placeholder="Prix en €"
+                className="w-28 shrink-0 text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2.5 outline-none border border-transparent focus:border-[#C97B63]/40"
+              />
+              <input
+                type="text"
+                value={boxForm.people}
+                onChange={(e) => setBoxForm((f) => ({ ...f, people: e.target.value }))}
+                placeholder="Pour combien ? (ex : 2 personnes)"
+                className="w-full text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2.5 outline-none border border-transparent focus:border-[#C97B63]/40"
+              />
+            </div>
+            <textarea
+              value={boxForm.items}
+              onChange={(e) => setBoxForm((f) => ({ ...f, items: e.target.value }))}
+              rows={4}
+              placeholder="Contenu : un élément par ligne"
+              className="w-full text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl p-3 outline-none resize-none border border-transparent focus:border-[#C97B63]/40"
+            />
+            <button
+              onClick={handleAddBox}
+              disabled={!boxFormValid}
+              className="w-full bg-[#C97B63] text-white text-sm font-medium py-2.5 rounded-full active:scale-95 transition disabled:opacity-40"
+            >
+              Ajouter cette box
+            </button>
+          </div>
+        </div>
+
+        {/* Options */}
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
+          <h3 className="text-sm text-[#3E2F22] font-semibold mb-1" style={{ fontFamily: "'Fraunces', serif" }}>
+            ➕ Options du panier
+          </h3>
+          <p className="text-xs text-[#3E2F22]/50 mb-3">
+            Modifie le nom et le prix des options proposées avec les box, ajoutes-en ou supprime-en, puis enregistre.
+          </p>
+          <div className="flex flex-col gap-2">
+            {optDraft.map((o) => (
+              <div key={o.id} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={o.name}
+                  onChange={(e) => handleOptChange(o.id, "name", e.target.value)}
+                  placeholder="Nom de l'option"
+                  className="flex-1 min-w-0 text-sm text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-3 py-2 outline-none border border-transparent focus:border-[#C97B63]/40"
+                />
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={o.price}
+                  onChange={(e) => handleOptChange(o.id, "price", e.target.value)}
+                  placeholder="€"
+                  className="w-16 shrink-0 text-sm text-center text-[#3E2F22] bg-[#FBF3E7] rounded-xl px-2 py-2 outline-none border border-transparent focus:border-[#C97B63]/40"
+                />
+                <button
+                  onClick={() => handleOptDelete(o.id)}
+                  className="shrink-0 text-red-400 active:scale-95 transition p-1"
+                  aria-label={`Supprimer ${o.name || "l'option"}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2 mt-3">
+            <button
+              onClick={handleOptAdd}
+              className="flex-1 flex items-center justify-center gap-1.5 text-xs font-medium text-[#3E2F22] bg-[#FBF3E7] rounded-full py-2.5 active:scale-95 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Ajouter une option
+            </button>
+            <button
+              onClick={handleOptSave}
+              className="flex-1 flex items-center justify-center gap-1.5 text-xs font-medium bg-[#5B6B4F] text-white rounded-full py-2.5 active:scale-95 transition"
+            >
+              {optSaved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+              {optSaved ? "Options enregistrées" : "Enregistrer les options"}
+            </button>
+          </div>
+        </div>
 
         {/* Week-ends ouverts : on choisit date par date */}
         <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
@@ -1396,9 +1488,6 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
                           className="w-full text-xs text-[#3E2F22] bg-[#FBF3E7] rounded-lg px-3 py-2 outline-none border border-transparent focus:border-[#C97B63]/40"
                         />
                       )}
-                      {isActive && (
-                        <DeliveryRow off={deliveryOffKeys.includes(d.iso)} onToggle={() => handleToggleDeliveryKey(d.iso)} />
-                      )}
                     </div>
                   );
                 })}
@@ -1419,8 +1508,7 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
             {mondays.map((m) => {
               const isActive = batchOpenDates.includes(m.iso);
               return (
-                <div key={m.iso} className="border border-[#3E2F22]/8 rounded-xl px-3 py-2.5">
-                  <div className="flex items-center justify-between">
+                <div key={m.iso} className="flex items-center justify-between border border-[#3E2F22]/8 rounded-xl px-3 py-2.5">
                   <p className="text-sm text-[#3E2F22] font-medium">{formatDayLabel(m.date)}</p>
                   <button
                     onClick={() => handleToggleBatch(m.iso)}
@@ -1429,10 +1517,6 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
                   >
                     <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${isActive ? "translate-x-6" : "translate-x-0.5"}`} />
                   </button>
-                  </div>
-                  {isActive && (
-                    <DeliveryRow off={deliveryOffKeys.includes(m.iso)} onToggle={() => handleToggleDeliveryKey(m.iso)} />
-                  )}
                 </div>
               );
             })}
@@ -1469,9 +1553,6 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
                       placeholder="10h00, 10h30, 11h00"
                       className="w-full text-xs text-[#3E2F22] bg-[#FBF3E7] rounded-lg px-3 py-2 outline-none border border-transparent focus:border-[#C97B63]/40"
                     />
-                  )}
-                  {cfg.active && (
-                    <DeliveryRow off={deliveryOffKeys.includes(day.key)} onToggle={() => handleToggleDeliveryKey(day.key)} />
                   )}
                 </div>
               );
@@ -1550,7 +1631,7 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
 // Écran Panier
 // ---------------------------------------------------------------------------
 function CartScreen({ cart, firstName, onFirstNameChange, phone, onPhoneChange, onBack, onAdd, onRemove, onNext, extras, onAddExtra, onRemoveExtra }) {
-  const items = Object.entries(cart).filter(([, v]) => v.qty > 0);
+  const items = Object.entries(cart).filter(([id, v]) => v.qty > 0 && FORMULAS.some((f) => f.id === id));
   const total = items.reduce((sum, [id, v]) => {
     const formula = FORMULAS.find((f) => f.id === id);
     return sum + formula.price * v.qty;
@@ -1711,7 +1792,7 @@ function CartScreen({ cart, firstName, onFirstNameChange, phone, onPhoneChange, 
 function SlotScreen({
   onBack, selectedSlot, onSelectSlot, onConfirm, dayLabel, daySlots,
   boxAlreadyBooked, boxInCart, loadingCapacity,
-  deliveryMode, onToggleDelivery, addressForm, onAddressFormChange, deliveryError, checkingDelivery, deliveryInfo, deliveryAllowed = true,
+  deliveryMode, onToggleDelivery, addressForm, onAddressFormChange, deliveryError, checkingDelivery, deliveryInfo,
 }) {
   const remaining = WEEKLY_BOX_LIMIT - boxAlreadyBooked;
   const wouldExceed = boxInCart > remaining;
@@ -1790,7 +1871,6 @@ function SlotScreen({
         )}
 
         {/* Option livraison */}
-        {deliveryAllowed && (
         <div className={`${deliveryMode ? "mt-2" : "mt-6 pt-5 border-t border-dashed border-[#3E2F22]/10"}`}>
           <button
             onClick={() => onToggleDelivery(!deliveryMode)}
@@ -1863,7 +1943,6 @@ function SlotScreen({
             </div>
           )}
         </div>
-        )}
       </main>
 
       <div className="fixed bottom-5 left-0 right-0 px-5">
@@ -2123,10 +2202,9 @@ function OrdersScreen({ orders, onBack, onDelete, loading }) {
 // ---------------------------------------------------------------------------
 // Écran Batch cooking
 // ---------------------------------------------------------------------------
-function BatchScreen({ onBack, batchDates, onConfirm, deliveryAllowed: deliveryGlobal = true, deliveryOffKeys = [] }) {
+function BatchScreen({ onBack, batchDates, onConfirm }) {
   const [dateIso, setDateIso] = useState(batchDates[0]?.iso || "");
   const batchDate = batchDates.find((x) => x.iso === dateIso) || batchDates[0];
-  const deliveryAllowed = deliveryGlobal && !deliveryOffKeys.includes(batchDate?.iso);
   const [midiOn, setMidiOn] = useState(false);
   const [soirId, setSoirId] = useState(null);
   const [notes, setNotes] = useState("");
@@ -2139,9 +2217,6 @@ function BatchScreen({ onBack, batchDates, onConfirm, deliveryAllowed: deliveryG
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const deliveryInfo = useDeliveryCheck(deliveryMode, addressForm);
-  useEffect(() => {
-    if (!deliveryAllowed && deliveryMode) setDeliveryMode(false);
-  }, [deliveryAllowed, deliveryMode]);
 
   const allOptions = useMemo(
     () => BATCH_GROUPS.flatMap((g) => g.options.map((o) => ({ ...o, group: g.title, part: g.part }))),
@@ -2253,7 +2328,7 @@ function BatchScreen({ onBack, batchDates, onConfirm, deliveryAllowed: deliveryG
 
       <main className="px-5 flex flex-col gap-4">
         <div className="bg-[#5B6B4F]/10 rounded-xl px-3 py-2.5 text-xs text-[#5B6B4F]">
-          Vos repas de la semaine, préparés maison. {deliveryAllowed ? "Retrait ou livraison" : "Retrait"} le lundi entre 17h00 et 18h30. Choisissez la formule midi, la formule soir, ou les deux.
+          Vos repas de la semaine, préparés maison. Retrait ou livraison le lundi entre 17h00 et 18h30. Choisissez la formule midi, la formule soir, ou les deux.
         </div>
 
         {batchDates.length > 1 && (
@@ -2384,7 +2459,6 @@ function BatchScreen({ onBack, batchDates, onConfirm, deliveryAllowed: deliveryG
         </div>
 
         <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#3E2F22]/5">
-          {deliveryAllowed && (
           <div className="grid grid-cols-2 gap-2 mb-4">
             <button
               onClick={() => { setDeliveryMode(false); setError(""); }}
@@ -2405,7 +2479,6 @@ function BatchScreen({ onBack, batchDates, onConfirm, deliveryAllowed: deliveryG
               Livraison
             </button>
           </div>
-          )}
 
           {!deliveryMode ? (
             <>
@@ -2522,9 +2595,12 @@ function AppInner() {
   const [schedule, setSchedule] = useState(DEFAULT_SCHEDULE);
   const [openDates, setOpenDates] = useState({});
   const [batchOpenDates, setBatchOpenDates] = useState([]);
-  const [disabledBoxesByWeek, setDisabledBoxesByWeek] = useState({});
-  const [deliveryBlocked, setDeliveryBlocked] = useState(false);
-  const [deliveryOffKeys, setDeliveryOffKeys] = useState([]);
+  const [customBoxes, setCustomBoxes] = useState([]);
+  const [optionsList, setOptionsList] = useState(BASE_OPTIONS);
+
+  // Synchronise les listes globales (box + options) avec ce qui est enregistré
+  FORMULAS.splice(0, FORMULAS.length, ...BASE_FORMULAS, ...customBoxes);
+  OPTIONS.splice(0, OPTIONS.length, ...optionsList);
 
   // Lundis batch cooking ouverts par l'admin (dans le futur uniquement)
   const batchDates = useMemo(
@@ -2537,18 +2613,6 @@ function AppInner() {
   const selectedDayData = useMemo(() => activeDays.find((d) => d.key === selectedDay) || null, [activeDays, selectedDay]);
   const dayLabel = useMemo(() => selectedDayData ? formatDayLabel(selectedDayData.nextDate.date) : "", [selectedDayData]);
   const daySlots = useMemo(() => selectedDayData?.slots || [], [selectedDayData]);
-  const disabledForSelected = useMemo(
-    () => (selectedDayData ? disabledBoxesByWeek[getWeekStartIso(selectedDayData.nextDate.iso)] || [] : []),
-    [selectedDayData, disabledBoxesByWeek]
-  );
-
-  // Livraison autorisée pour le jour choisi ?
-  const deliveryAllowedForDay = !deliveryBlocked && !deliveryOffKeys.includes(selectedDay);
-
-  // Si la livraison n'est pas possible ce jour-là, on repasse en retrait sur place
-  useEffect(() => {
-    if (!deliveryAllowedForDay && deliveryMode) setDeliveryMode(false);
-  }, [deliveryAllowedForDay, deliveryMode]);
   const boxInCart = useMemo(() => Object.values(cart).reduce((sum, v) => sum + v.qty, 0), [cart]);
 
   useEffect(() => {
@@ -2566,9 +2630,8 @@ function AppInner() {
           load(SCHEDULE_KEY, setSchedule),
           load(OPEN_DATES_KEY, setOpenDates),
           load(BATCH_DATES_KEY, setBatchOpenDates),
-          load(DISABLED_BOXES_KEY, (v) => setDisabledBoxesByWeek(v && typeof v === "object" && !Array.isArray(v) ? v : {})),
-          load(DELIVERY_BLOCKED_KEY, (v) => setDeliveryBlocked(v === true)),
-          load(DELIVERY_OFF_KEY, (v) => setDeliveryOffKeys(Array.isArray(v) ? v : [])),
+          load(CUSTOM_BOXES_KEY, setCustomBoxes),
+          load(OPTIONS_KEY, setOptionsList),
         ]);
       }
       setStep("home");
@@ -2662,24 +2725,17 @@ function AppInner() {
     } catch (e) {}
   };
 
-  const handleSaveDisabledBoxes = async (byWeek) => {
-    setDisabledBoxesByWeek(byWeek);
+  const handleSaveCustomBoxes = async (newBoxes) => {
+    setCustomBoxes(newBoxes);
     try {
-      await window.storage.set(DISABLED_BOXES_KEY, JSON.stringify(byWeek), true);
+      await window.storage.set(CUSTOM_BOXES_KEY, JSON.stringify(newBoxes), true);
     } catch (e) {}
   };
 
-  const handleSaveDeliveryBlocked = async (blocked) => {
-    setDeliveryBlocked(blocked);
+  const handleSaveOptions = async (newOptions) => {
+    setOptionsList(newOptions);
     try {
-      await window.storage.set(DELIVERY_BLOCKED_KEY, JSON.stringify(blocked), true);
-    } catch (e) {}
-  };
-
-  const handleSaveDeliveryOffKeys = async (list) => {
-    setDeliveryOffKeys(list);
-    try {
-      await window.storage.set(DELIVERY_OFF_KEY, JSON.stringify(list), true);
+      await window.storage.set(OPTIONS_KEY, JSON.stringify(newOptions), true);
     } catch (e) {}
   };
 
@@ -2687,12 +2743,6 @@ function AppInner() {
     // Sécurité : revérifie que la fenêtre de commande est toujours ouverte.
     if (!getOrderWindowStatus(schedule, openDates).isOpen) {
       setStep("daypicker");
-      return;
-    }
-
-    // Sécurité : la livraison a pu être désactivée entre-temps
-    if (deliveryMode && !deliveryAllowedForDay) {
-      setDeliveryMode(false);
       return;
     }
 
@@ -2717,15 +2767,7 @@ function AppInner() {
       deliveryFee = res.fee;
     }
 
-    const items = Object.entries(cart).filter(([, v]) => v.qty > 0);
-
-    // Sécurité : une box désactivée entre-temps ne peut plus être commandée
-    if (items.some(([id]) => disabledForSelected.includes(id))) {
-      setCart({});
-      setStep("menu");
-      return;
-    }
-
+    const items = Object.entries(cart).filter(([id, v]) => v.qty > 0 && FORMULAS.some((f) => f.id === id));
     const itemsTotal = items.reduce((sum, [id, v]) => {
       const formula = FORMULAS.find((f) => f.id === id);
       return sum + formula.price * v.qty;
@@ -2951,7 +2993,6 @@ function AppInner() {
           onOpenAdmin={() => setStep("pin")}
           boxDaysCount={activeDays.length}
           batchDates={batchDates}
-          deliveryAllowed={!deliveryBlocked}
         />
       )}
 
@@ -2964,13 +3005,11 @@ function AppInner() {
           blockedDates={blockedDates}
           openDates={openDates}
           onBack={() => setStep("home")}
-          deliveryBlocked={deliveryBlocked}
-          deliveryOffKeys={deliveryOffKeys}
         />
       )}
 
       {step === "batch" && batchDates.length > 0 && (
-        <BatchScreen onBack={() => setStep("home")} batchDates={batchDates} onConfirm={handleConfirmBatch} deliveryAllowed={!deliveryBlocked} deliveryOffKeys={deliveryOffKeys} />
+        <BatchScreen onBack={() => setStep("home")} batchDates={batchDates} onConfirm={handleConfirmBatch} />
       )}
 
       {step === "devis" && (
@@ -2989,7 +3028,6 @@ function AppInner() {
           orderWindow={orderWindow}
           selectedDay={selectedDay}
           selectedDayData={selectedDayData}
-          disabledBoxes={disabledForSelected}
         />
       )}
 
@@ -3011,12 +3049,10 @@ function AppInner() {
           onSaveOpenDates={handleSaveOpenDates}
           batchOpenDates={batchOpenDates}
           onSaveBatchDates={handleSaveBatchDates}
-          disabledBoxesByWeek={disabledBoxesByWeek}
-          onSaveDisabledBoxes={handleSaveDisabledBoxes}
-          deliveryBlocked={deliveryBlocked}
-          onSaveDeliveryBlocked={handleSaveDeliveryBlocked}
-          deliveryOffKeys={deliveryOffKeys}
-          onSaveDeliveryOffKeys={handleSaveDeliveryOffKeys}
+          customBoxes={customBoxes}
+          onSaveCustomBoxes={handleSaveCustomBoxes}
+          optionsList={optionsList}
+          onSaveOptions={handleSaveOptions}
         />
       )}
 
@@ -3064,7 +3100,6 @@ function AppInner() {
           deliveryError={deliveryError}
           checkingDelivery={checkingDelivery}
           deliveryInfo={deliveryInfo}
-          deliveryAllowed={deliveryAllowedForDay}
         />
       )}
 
