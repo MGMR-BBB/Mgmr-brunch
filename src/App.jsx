@@ -112,6 +112,28 @@ const ADMIN_PIN = "1208";
 // à ce canal à chaque nouvelle commande confirmée.
 const NTFY_TOPIC = "mgmr-brunch82-cmd9k2";
 
+// Envoie une notification ntfy. Première tentative en JSON (avec titre) ;
+// si elle échoue, deuxième tentative en texte simple (plus tolérante).
+async function sendNotification({ title, message, priority = 5, tags = [] }) {
+  try {
+    const r = await fetch("https://ntfy.sh/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic: NTFY_TOPIC, title, message, priority, tags }),
+    });
+    if (r.ok) return;
+  } catch (e) {}
+  try {
+    await fetch("https://ntfy.sh/" + NTFY_TOPIC, {
+      method: "POST",
+      mode: "no-cors",
+      body: title + "\n" + message,
+    });
+  } catch (e) {
+    console.error("Notification push non envoyée", e);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Les 6 formules : structure et prix FIXES (ne changent pas).
 // Seul le contenu (liste d'ingrédients) change chaque semaine via l'admin.
@@ -211,6 +233,9 @@ const BASE_FORMULAS = [
 // Liste complète (box de base + box spéciales ajoutées dans l'admin), mise à jour par App
 const FORMULAS = [...BASE_FORMULAS];
 
+// Identifiants des box masquées aux clients (mis à jour par App)
+const HIDDEN_BOXES = [];
+
 // Options ajoutables à la commande (en plus des box)
 const BASE_OPTIONS = [
   { id: "wrap", name: "Wrap poulet bacon", price: 1.5 },
@@ -290,6 +315,7 @@ const SCHEDULE_KEY = "week-schedule"; // { lundi: { active, slots }, mardi: ... 
 const OPEN_DATES_KEY = "open-dates"; // { "2026-11-07": "18h30, 18h45", ... } week-ends ouverts
 
 const CUSTOM_BOXES_KEY = "custom-boxes"; // box spéciales ajoutées par l'admin
+const HIDDEN_BOXES_KEY = "hidden-boxes"; // box masquées aux clients
 const OPTIONS_KEY = "options-list"; // liste des options modifiée par l'admin
 const BATCH_DATES_KEY = "batch-open-dates"; // ["2026-11-09", ...] lundis batch cooking ouverts
 
@@ -731,20 +757,12 @@ function DevisScreen({ onBack }) {
         createdAt: new Date().toISOString(),
       }), true);
       // Notification push
-      try {
-        await fetch("https://ntfy.sh/", {
-          method: "POST",
-          mode: "no-cors",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            topic: "mgmr-brunch82-cmd9k2",
-            title: "Demande de devis événement",
-            message: `${form.prenom} ${form.nom} - ${form.telephone}`,
-            priority: 4,
-            tags: ["tada"],
-          }),
-        });
-      } catch (e) {}
+      sendNotification({
+        title: "Demande de devis événement",
+        message: `${form.prenom} ${form.nom} - ${form.telephone}`,
+        priority: 4,
+        tags: ["tada"],
+      });
       setSent(true);
     } catch (e) {
       setError(true);
@@ -886,7 +904,7 @@ function MenuScreen({ cart, weeklyContent, onAdd, onRemove, onGoCart, onOpenAdmi
 
         <SectionEyebrow>Les box de la semaine</SectionEyebrow>
         <div className="mt-5 flex flex-col gap-4">
-          {FORMULAS.map((formula) => {
+          {FORMULAS.filter((f) => !HIDDEN_BOXES.includes(f.id)).map((formula) => {
             const qty = cart[formula.id]?.qty || 0;
             const items = weeklyContent[formula.id]?.length ? weeklyContent[formula.id] : formula.defaultItems;
             return (
@@ -1073,7 +1091,7 @@ function PinScreen({ onBack, onSuccess }) {
 // ---------------------------------------------------------------------------
 // Écran Admin : édition du contenu hebdomadaire (partagé)
 // ---------------------------------------------------------------------------
-function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, customBoxes, onSaveCustomBoxes, optionsList, onSaveOptions }) {
+function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates, onSaveBlocked, schedule, onSaveSchedule, openDates, onSaveOpenDates, batchOpenDates, onSaveBatchDates, customBoxes, onSaveCustomBoxes, optionsList, onSaveOptions, hiddenBoxes, onSaveHiddenBoxes }) {
   const [draft, setDraft] = useState(() => {
     const initial = {};
     FORMULAS.forEach((f) => {
@@ -1285,6 +1303,22 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
                 {formula.name}
               </h3>
               <span className="text-xs text-[#C97B63] font-medium ml-auto">{fmtPrice(formula.price)} €</span>
+              <span className={`text-[10px] uppercase tracking-wide ${hiddenBoxes.includes(formula.id) ? "text-[#3E2F22]/40" : "text-[#5B6B4F]"}`}>
+                {hiddenBoxes.includes(formula.id) ? "Masquée" : "Proposée"}
+              </span>
+              <button
+                onClick={() =>
+                  onSaveHiddenBoxes(
+                    hiddenBoxes.includes(formula.id)
+                      ? hiddenBoxes.filter((x) => x !== formula.id)
+                      : [...hiddenBoxes, formula.id]
+                  )
+                }
+                aria-label={`Proposer ou masquer ${formula.name}`}
+                className={`w-12 h-6 rounded-full transition-colors relative shrink-0 ${hiddenBoxes.includes(formula.id) ? "bg-[#3E2F22]/20" : "bg-[#5B6B4F]"}`}
+              >
+                <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${hiddenBoxes.includes(formula.id) ? "translate-x-0.5" : "translate-x-6"}`} />
+              </button>
             </div>
             <textarea
               value={draft[formula.id] ?? formula.defaultItems.join("\n")}
@@ -1712,7 +1746,7 @@ function AdminScreen({ weeklyContent, onBack, onSave, onOpenOrders, blockedDates
 // Écran Panier
 // ---------------------------------------------------------------------------
 function CartScreen({ cart, firstName, onFirstNameChange, phone, onPhoneChange, onBack, onAdd, onRemove, onNext, extras, onAddExtra, onRemoveExtra }) {
-  const items = Object.entries(cart).filter(([id, v]) => v.qty > 0 && FORMULAS.some((f) => f.id === id));
+  const items = Object.entries(cart).filter(([id, v]) => v.qty > 0 && FORMULAS.some((f) => f.id === id) && !HIDDEN_BOXES.includes(id));
   const total = items.reduce((sum, [id, v]) => {
     const formula = FORMULAS.find((f) => f.id === id);
     return sum + formula.price * v.qty;
@@ -2678,10 +2712,12 @@ function AppInner() {
   const [batchOpenDates, setBatchOpenDates] = useState([]);
   const [customBoxes, setCustomBoxes] = useState([]);
   const [optionsList, setOptionsList] = useState(BASE_OPTIONS);
+  const [hiddenBoxes, setHiddenBoxes] = useState([]);
 
   // Synchronise les listes globales (box + options) avec ce qui est enregistré
   FORMULAS.splice(0, FORMULAS.length, ...BASE_FORMULAS, ...customBoxes);
   OPTIONS.splice(0, OPTIONS.length, ...optionsList);
+  HIDDEN_BOXES.splice(0, HIDDEN_BOXES.length, ...hiddenBoxes);
 
   // Lundis batch cooking ouverts par l'admin (dans le futur uniquement)
   const batchDates = useMemo(
@@ -2713,6 +2749,7 @@ function AppInner() {
           load(BATCH_DATES_KEY, setBatchOpenDates),
           load(CUSTOM_BOXES_KEY, setCustomBoxes),
           load(OPTIONS_KEY, setOptionsList),
+          load(HIDDEN_BOXES_KEY, setHiddenBoxes),
         ]);
       }
       setStep("home");
@@ -2813,6 +2850,13 @@ function AppInner() {
     } catch (e) {}
   };
 
+  const handleSaveHiddenBoxes = async (newHidden) => {
+    setHiddenBoxes(newHidden);
+    try {
+      await window.storage.set(HIDDEN_BOXES_KEY, JSON.stringify(newHidden), true);
+    } catch (e) {}
+  };
+
   const handleSaveOptions = async (newOptions) => {
     setOptionsList(newOptions);
     try {
@@ -2848,7 +2892,7 @@ function AppInner() {
       deliveryFee = res.fee;
     }
 
-    const items = Object.entries(cart).filter(([id, v]) => v.qty > 0 && FORMULAS.some((f) => f.id === id));
+    const items = Object.entries(cart).filter(([id, v]) => v.qty > 0 && FORMULAS.some((f) => f.id === id) && !HIDDEN_BOXES.includes(id));
     const itemsTotal = items.reduce((sum, [id, v]) => {
       const formula = FORMULAS.find((f) => f.id === id);
       return sum + formula.price * v.qty;
@@ -2887,28 +2931,19 @@ function AppInner() {
       paid: false,
       createdAt: new Date().toISOString(),
     };
+    // Notification push (ntfy.sh) envoyée en premier, indépendamment de l'enregistrement
+    sendNotification({
+      title: `${order.delivery ? "Nouvelle commande LIVRAISON" : "Nouvelle commande"} - ${order.total.toFixed(2)} EUR`,
+      message: `${order.firstName || "Client"} - ${order.phone}\n${order.lines.join(", ")}\n${order.delivery ? "Livraison" : "Retrait"} : ${[order.dayLabel, order.slot].filter(Boolean).join(" ")}${order.delivery ? `\nAdresse : ${order.address}` : ""}`,
+      priority: 5,
+      tags: ["shopping_cart"],
+    });
+
     try {
       // Commande visible par l'admin (partagée) pour suivre le paiement
       await window.storage.set(`order:${order.id}`, JSON.stringify(order), true);
     } catch (e) {
       console.error("Impossible d'enregistrer la commande", e);
-    }
-
-    // Notification push (ntfy.sh) pour avertir immédiatement de la commande
-    try {
-      await fetch(`https://ntfy.sh/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: NTFY_TOPIC,
-          title: `${order.delivery ? "Nouvelle commande LIVRAISON" : "Nouvelle commande"} - ${order.total.toFixed(2)} EUR`,
-          message: `${order.firstName || "Client"} - ${order.phone}\n${order.lines.join(", ")}\n${order.delivery ? "Livraison" : "Retrait"} : ${[order.dayLabel, order.slot].filter(Boolean).join(" ")}${order.delivery ? `\nAdresse : ${order.address}` : ""}`,
-          priority: 5,
-          tags: ["shopping_cart"],
-        }),
-      });
-    } catch (e) {
-      console.error("Notification push non envoyée", e);
     }
 
     setLastOrder(order);
@@ -2951,25 +2986,16 @@ function AppInner() {
       paid: false,
       createdAt: new Date().toISOString(),
     };
+    sendNotification({
+      title: `Nouvelle réservation BATCH COOKING - ${order.total.toFixed(2)} EUR`,
+      message: `${order.firstName || "Client"} - ${order.phone}\n${order.lines.join("\n")}\n${order.delivery ? "Livraison" : "Retrait"} : ${order.dayLabel} ${order.slot}${order.delivery ? `\nAdresse : ${order.address}` : ""}`,
+      priority: 5,
+      tags: ["bento"],
+    });
     try {
       await window.storage.set(`order:${order.id}`, JSON.stringify(order), true);
     } catch (e) {
       console.error("Impossible d'enregistrer la commande", e);
-    }
-    try {
-      await fetch(`https://ntfy.sh/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: NTFY_TOPIC,
-          title: `Nouvelle réservation BATCH COOKING - ${order.total.toFixed(2)} EUR`,
-          message: `${order.firstName || "Client"} - ${order.phone}\n${order.lines.join("\n")}\n${order.delivery ? "Livraison" : "Retrait"} : ${order.dayLabel} ${order.slot}${order.delivery ? `\nAdresse : ${order.address}` : ""}`,
-          priority: 5,
-          tags: ["bento"],
-        }),
-      });
-    } catch (e) {
-      console.error("Notification push non envoyée", e);
     }
     setLastOrder(order);
     setStep("confirm");
@@ -3134,6 +3160,8 @@ function AppInner() {
           onSaveCustomBoxes={handleSaveCustomBoxes}
           optionsList={optionsList}
           onSaveOptions={handleSaveOptions}
+          hiddenBoxes={hiddenBoxes}
+          onSaveHiddenBoxes={handleSaveHiddenBoxes}
         />
       )}
 
